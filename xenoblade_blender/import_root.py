@@ -271,12 +271,14 @@ def import_map_root(
 
                     # Many materials are for meshes that won't be loaded.
                     # Lazy load materials to improve import times.
+                    # TODO: use the map name?
                     material_name = f"{mesh.material_index}.{material.name}"
                     blender_material = bpy.data.materials.get(material_name)
                     if blender_material is None:
                         blender_material = import_material(
                             material_name,
                             material,
+                            models,
                             blender_images,
                             shader_images,
                             root.image_textures,
@@ -349,6 +351,7 @@ def import_model_root(
                 blender_material = import_material(
                     material_name,
                     material,
+                    root.models,
                     blender_images,
                     shader_images,
                     root.image_textures,

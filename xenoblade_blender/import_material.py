@@ -11,12 +11,20 @@ from xenoblade_blender.node_group import (
     greater_xyz_node_group,
     inverse_sqrt_xyz_node_group,
     less_xyz_node_group,
+    mat_mul_point_instance_xyz_node_group,
+    mat_mul_point_proj_xyzw_node_group,
+    mat_mul_vector_instance_xyz_node_group,
     monochrome_xyz_node_group,
     monochrome_xyz_vector_node_group,
     normal_map_xy_final_node_group,
     normal_map_xyz_node_group,
+    normalize_xyz_node_group,
     power_xyz_node_group,
     reflect_xyz_node_group,
+    select_node_group,
+    select_xyz_node_group,
+    skin_point_xyz_node_group,
+    skin_vector_xyz_node_group,
     sqrt_xyz_node_group,
     tex_matrix_node_group,
     tex_parallax_node_group,
@@ -34,6 +42,7 @@ else:
 def import_material(
     name: str,
     material: xc3_model_py.material.Material,
+    models: xc3_model_py.Models,
     blender_images: list[bpy.types.Image],
     shader_images: dict[str, bpy.types.Image],
     image_textures,
@@ -61,12 +70,16 @@ def import_material(
     # Get information on how the decompiled shader code assigns outputs.
     # The G-Buffer output textures can be mapped to inputs on the principled BSDF.
     # Textures provide less accurate fallback assignments based on usage hints.
-    output_assignments = material.output_assignments(image_textures)
+    output_assignments = material.output_assignments(models, image_textures, 0.0)
     mat_id = output_assignments.mat_id()
 
     textures = material_images_samplers(material, blender_images, samplers)
     for texture_name, image in shader_images.items():
         textures[texture_name] = (image, None)
+
+    parameters = material.parameters(
+        models.material_animations, models.unks1_2_3, models.techniques, 0.0
+    )
 
     # Create nodes for each unique assignment.
     # Storing the output name allows using a single node for values with multiple channels.
@@ -80,7 +93,8 @@ def import_material(
                 nodes,
                 links,
                 textures,
-                material.parameters,
+                parameters,
+                output_assignments.exprs,
             )
             assignment_outputs.append(node_output)
         else:
@@ -96,7 +110,8 @@ def import_material(
                 nodes,
                 links,
                 textures,
-                material.parameters,
+                parameters,
+                output_assignments.exprs,
             )
             assignment_outputs_xyz.append(node_output)
         else:
@@ -180,7 +195,6 @@ def import_material(
         bsdf,
         output_assignments.output_assignments[2].x,
         output_assignments.output_assignments[2].y,
-        output_assignments.normal_intensity,
         assignment_outputs,
         o2_xyz,
     )
@@ -368,7 +382,6 @@ def assign_normal_map(
     bsdf,
     x_assignment: int | None,
     y_assignment: int | None,
-    intensity_assignment: int | None,
     assignment_outputs: list[tuple[bpy.types.Node, str] | None],
     output2_xyz: bpy.types.Node,
 ) -> bpy.types.Node | None:
@@ -385,13 +398,14 @@ def assign_normal_map(
     links.new(output2_xyz.outputs["X"], normals.inputs["X"])
     links.new(output2_xyz.outputs["Y"], normals.inputs["Y"])
 
-    if intensity_assignment is not None:
-        assign_index(
-            intensity_assignment,
-            assignment_outputs,
-            links,
-            normals.inputs["Strength"],
-        )
+    # TODO: assign strength from operation args
+    # if intensity_assignment is not None:
+    #     assign_index(
+    #         intensity_assignment,
+    #         assignment_outputs,
+    #         links,
+    #         normals.inputs["Strength"],
+    #     )
 
     links.new(normals.outputs["Normal"], bsdf.inputs["Normal"])
 
@@ -405,12 +419,13 @@ def assign_output(
     links,
     textures: dict[str, tuple[bpy.types.Image | None, xc3_model_py.Sampler | None]],
     parameters: xc3_model_py.material.MaterialParameters,
+    exprs: list[xc3_model_py.shader_database.OutputExpr],
 ) -> tuple[bpy.types.Node, str] | float | None:
     if func := assignment.func():
         return assign_func(func, assignment_outputs, nodes, links)
     elif value := assignment.value():
         return assign_value(
-            value, assignment_outputs, nodes, links, textures, parameters
+            value, assignment_outputs, nodes, links, textures, parameters, exprs
         )
     else:
         return None
@@ -534,7 +549,9 @@ def assign_func(
         case xc3_model_py.shader_database.Operation.Floor:
             return math_node("FLOOR")
         case xc3_model_py.shader_database.Operation.Select:
-            return mix_rgba_node("MIX")
+            node = group_node(func, "Select", select_node_group)
+            assign_args(func, node, ["Factor", "A", "B"])
+            return node, "Value"
         case xc3_model_py.shader_database.Operation.Equal:
             return math_node("COMPARE")
         case xc3_model_py.shader_database.Operation.NotEqual:
@@ -566,6 +583,21 @@ def assign_func(
             # Reuse the node for other channels if possible.
             node = group_node(func, "NormalMapXYZ", normal_map_xyz_node_group)
             assign_args(func, node, ["X", "Y"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.NormalMapIntensityX:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "NormalMapXYZ", normal_map_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Strength"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.NormalMapIntensityY:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "NormalMapXYZ", normal_map_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Strength"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.NormalMapIntensityZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "NormalMapXYZ", normal_map_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Strength"])
             return node, "Z"
         case xc3_model_py.shader_database.Operation.MonochromeX:
             # Reuse the node for other channels if possible.
@@ -633,13 +665,148 @@ def assign_func(
 
             return node, "Value"
         case xc3_model_py.shader_database.Operation.Log2:
-            return None
+            node = nodes.new("ShaderNodeMath")
+            node.name = func_name(func)
+            node.operation = "LOGARITHM"
+
+            assign_args(func, node, [0])
+            node.inputs[1].default_value = 2.0
+
+            return node, "Value"
         case xc3_model_py.shader_database.Operation.Sin:
             return math_node("SINE")
         case xc3_model_py.shader_database.Operation.Cos:
             return math_node("COSINE")
+        case xc3_model_py.shader_database.Operation.NormalizeX:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "NormalizeXYZ", normalize_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.NormalizeY:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "NormalizeXYZ", normalize_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.NormalizeZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "NormalizeXYZ", normalize_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.MatMulPointProjX:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointProjXYZW", mat_mul_point_proj_xyzw_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.MatMulPointProjY:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointProjXYZW", mat_mul_point_proj_xyzw_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.MatMulPointProjZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointProjXYZW", mat_mul_point_proj_xyzw_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.MatMulPointProjW:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointProjXYZW", mat_mul_point_proj_xyzw_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "W"
+        case xc3_model_py.shader_database.Operation.MatMulPointInstanceX:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointInstanceXYZ", mat_mul_point_instance_xyz_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.MatMulPointInstanceY:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointInstanceXYZ", mat_mul_point_instance_xyz_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.MatMulPointInstanceZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulPointInstanceXYZ", mat_mul_point_instance_xyz_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.MatMulVectorInstanceX:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulVectorInstanceXYZ", mat_mul_vector_instance_xyz_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.MatMulVectorInstanceY:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulVectorInstanceXYZ", mat_mul_vector_instance_xyz_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.MatMulVectorInstanceZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(
+                func, "MatMulVectorInstanceXYZ", mat_mul_vector_instance_xyz_node_group
+            )
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.SkinVectorX:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "SkinVectorXYZ", skin_vector_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.SkinVectorY:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "SkinVectorXYZ", skin_vector_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.SkinVectorZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "SkinVectorXYZ", skin_vector_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.SkinPointX:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "SkinPointXYZ", skin_point_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "X"
+        case xc3_model_py.shader_database.Operation.SkinPointY:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "SkinPointXYZ", skin_point_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Y"
+        case xc3_model_py.shader_database.Operation.SkinPointZ:
+            # Reuse the node for other channels if possible.
+            node = group_node(func, "SkinPointXYZ", skin_point_xyz_node_group)
+            assign_args(func, node, ["X", "Y", "Z"])
+            return node, "Z"
+        case xc3_model_py.shader_database.Operation.IsNaN:
+            # TODO: is is possible to implement this check in Blender?
+            node = nodes.new("ShaderNodeValue")
+            node.name = func_name(func)
+            node.outputs[0].default_value = 0.0
+            return node, "Value"
+        case xc3_model_py.shader_database.Operation.ValInfIntensityX:
+            return None
+        case xc3_model_py.shader_database.Operation.ValInfIntensityY:
+            return None
+        case xc3_model_py.shader_database.Operation.ValInfIntensityZ:
+            return None
         case _:
             # TODO: This case shouldn't happen?
+            # TODO: exception or print to console?
             return None
 
 
@@ -672,6 +839,7 @@ def assign_value(
     links,
     textures,
     parameters: xc3_model_py.material.MaterialParameters,
+    exprs: list[xc3_model_py.shader_database.OutputExpr],
 ) -> tuple[bpy.types.Node, str] | float | None:
     if f := value.float():
         # Don't create nodes or links for constants to improve loading times.
@@ -681,7 +849,7 @@ def assign_value(
     elif texture := value.texture():
         return assign_texture(texture, assignment_outputs, nodes, links, textures)
     elif parameter := value.parameter():
-        f = parameters.get_parameter(parameter)
+        f = parameters.get_parameter(parameter, exprs)
         if parameter.name != "U_Mate":
             # Assign non editable global values directly to simplify node setups.
             return f
@@ -908,9 +1076,30 @@ def func_name_inner(op_name: str, args: list[int], prefix: str):
         ("NormalMapX", "NormalMap"),
         ("NormalMapY", "NormalMap"),
         ("NormalMapZ", "NormalMap"),
+        ("NormalMapInteistyX", "NormalMapIntensity"),
+        ("NormalMapInteistyY", "NormalMapIntensity"),
+        ("NormalMapInteistyZ", "NormalMapIntensity"),
         ("MonochromeX", "Monochrome"),
         ("MonochromeY", "Monochrome"),
         ("MonochromeZ", "Monochrome"),
+        ("NormalizeX", "Normalize"),
+        ("NormalizeY", "Normalize"),
+        ("NormalizeZ", "Normalize"),
+        ("MatMulPointProjX", "MatMulPointProj"),
+        ("MatMulPointProjY", "MatMulPointProj"),
+        ("MatMulPointProjZ", "MatMulPointProj"),
+        ("MatMulPointInstanceX", "MatMulPointInstance"),
+        ("MatMulPointInstanceY", "MatMulPointInstance"),
+        ("MatMulPointInstanceZ", "MatMulPointInstance"),
+        ("SkinVectorX", "SkinVector"),
+        ("SkinVectorY", "SkinVector"),
+        ("SkinVectorZ", "SkinVector"),
+        ("SkinPointX", "SkinPoint"),
+        ("SkinPointY", "SkinPoint"),
+        ("SkinPointZ", "SkinPoint"),
+        ("ValInfIntensityX", "ValInfIntensity"),
+        ("ValInfIntensityY", "ValInfIntensity"),
+        ("ValInfIntensityZ", "ValInfIntensity"),
     ]
     for old, new in replacements:
         if op_name.startswith(old):
@@ -935,6 +1124,7 @@ def assign_output_xyz(
     links,
     textures: dict[str, tuple[bpy.types.Image | None, xc3_model_py.Sampler | None]],
     parameters: xc3_model_py.material.MaterialParameters,
+    exprs: list[xc3_model_py.shader_database.OutputExpr],
 ) -> tuple[bpy.types.Node, str] | tuple[float, float, float] | None:
     if func := expr_xyz.func():
         result = assign_func_xyz(func, assignment_outputs_xyz, nodes, links)
@@ -943,7 +1133,7 @@ def assign_output_xyz(
             return assign_xyz_channel(node, output, func.channel, nodes, links)
     elif value := expr_xyz.value():
         return assign_value_xyz(
-            value, assignment_outputs, nodes, links, textures, parameters
+            value, assignment_outputs, nodes, links, textures, parameters, exprs
         )
 
 
@@ -1034,7 +1224,9 @@ def assign_func_xyz(
         case xc3_model_py.shader_database.OperationXyz.Floor:
             return math_node("FLOOR")
         case xc3_model_py.shader_database.OperationXyz.Select:
-            return mix_rgba_node("MIX")
+            node = group_node(func, "SelectXYZ", select_xyz_node_group)
+            assign_args(func, node, ["Factor", "A", "B"])
+            return node, "Vector"
         case xc3_model_py.shader_database.OperationXyz.Equal:
             return math_node("COMPARE")
         case xc3_model_py.shader_database.OperationXyz.NotEqual:
@@ -1112,6 +1304,8 @@ def assign_func_xyz(
             return math_node("SINE")
         case xc3_model_py.shader_database.OperationXyz.Cos:
             return math_node("COSINE")
+        case xc3_model_py.shader_database.OperationXyz.Normalize:
+            return math_node("NORMALIZE")
         case _:
             # TODO: This case shouldn't happen?
             return None
@@ -1225,6 +1419,7 @@ def assign_value_xyz(
     links,
     textures,
     parameters: xc3_model_py.material.MaterialParameters,
+    exprs: list[xc3_model_py.shader_database.OutputExpr],
 ) -> tuple[bpy.types.Node, str] | tuple[float, float, float] | None:
     if floats := value.float():
         # Don't create nodes or links for constants to improve loading times.
@@ -1234,7 +1429,7 @@ def assign_value_xyz(
     elif texture := value.texture():
         return assign_texture_xyz(texture, assignment_outputs, nodes, links, textures)
     elif parameter := value.parameter():
-        return assign_parameter_xyz(parameter, nodes, parameters)
+        return assign_parameter_xyz(parameter, nodes, parameters, exprs)
     else:
         return None
 
@@ -1243,6 +1438,7 @@ def assign_parameter_xyz(
     parameter: xc3_model_py.shader_database.ParameterXyz,
     nodes,
     parameters: xc3_model_py.material.MaterialParameters,
+    exprs: list[xc3_model_py.shader_database.OutputExpr],
 ) -> tuple[bpy.types.Node, str] | tuple[float, float, float] | None:
     # Assign the vector by treating the access as 3 scalar parameters.
     channels = [None, None, None]
@@ -1261,8 +1457,13 @@ def assign_parameter_xyz(
     for i, channel in enumerate(channels):
         f = parameters.get_parameter(
             xc3_model_py.shader_database.Parameter(
-                parameter.name, parameter.field, parameter.index, channel
-            )
+                parameter.name,
+                parameter.field,
+                parameter.index,
+                parameter.index2,
+                channel,
+            ),
+            exprs,
         )
         if f is not None:
             xyz_values[i] = f

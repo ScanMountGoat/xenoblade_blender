@@ -324,7 +324,10 @@ def normal_map_xyz_node_group(name: str):
     node_tree.interface.new_socket(
         in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
     )
-    # TODO: Strength?
+    strength = node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Strength"
+    )
+    strength.default_value = 1.0
 
     normals = create_node_group(nodes, "NormalsXY", normals_xy_node_group)
     links.new(input_node.outputs["X"], normals.inputs["X"])
@@ -338,6 +341,7 @@ def normal_map_xyz_node_group(name: str):
 
     normal_map = nodes.new("ShaderNodeNormalMap")
     links.new(remap_normals.outputs["Vector"], normal_map.inputs["Color"])
+    links.new(input_node.outputs["Strength"], normal_map.inputs["Strength"])
 
     xyz = nodes.new("ShaderNodeSeparateXYZ")
     links.new(normal_map.outputs["Normal"], xyz.inputs["Vector"])
@@ -782,6 +786,369 @@ def gbuffer_node_group(name: str):
         links.new(
             input_node.outputs[f"Output{i}.a"], output_node.inputs[f"Output{i}.a"]
         )
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def normalize_xyz_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    input_xyz = nodes.new("ShaderNodeCombineXYZ")
+    links.new(input_node.outputs["X"], input_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], input_xyz.inputs["Y"])
+    links.new(input_node.outputs["Z"], input_xyz.inputs["Z"])
+
+    normalize = nodes.new("ShaderNodeVectorMath")
+    normalize.operation = "NORMALIZE"
+    links.new(input_xyz.outputs["Vector"], normalize.inputs["Vector"])
+
+    output_xyz = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(normalize.outputs["Vector"], output_xyz.inputs["Vector"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(output_xyz.outputs["X"], output_node.inputs["X"])
+    links.new(output_xyz.outputs["Y"], output_node.inputs["Y"])
+    links.new(output_xyz.outputs["Z"], output_node.inputs["Z"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def mat_mul_point_proj_xyzw_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="W"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    input_xyz = nodes.new("ShaderNodeCombineXYZ")
+    links.new(input_node.outputs["X"], input_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], input_xyz.inputs["Y"])
+    links.new(input_node.outputs["Z"], input_xyz.inputs["Z"])
+
+    # TODO: transform by projection matrix
+
+    output_xyz = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(input_xyz.outputs["Vector"], output_xyz.inputs["Vector"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(output_xyz.outputs["X"], output_node.inputs["X"])
+    links.new(output_xyz.outputs["Y"], output_node.inputs["Y"])
+    links.new(output_xyz.outputs["Z"], output_node.inputs["Z"])
+    # TODO: how to get W?
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def mat_mul_point_instance_xyz_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    input_xyz = nodes.new("ShaderNodeCombineXYZ")
+    links.new(input_node.outputs["X"], input_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], input_xyz.inputs["Y"])
+    links.new(input_node.outputs["Z"], input_xyz.inputs["Z"])
+
+    # TODO: transform by instance matrix
+
+    output_xyz = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(input_xyz.outputs["Vector"], output_xyz.inputs["Vector"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(output_xyz.outputs["X"], output_node.inputs["X"])
+    links.new(output_xyz.outputs["Y"], output_node.inputs["Y"])
+    links.new(output_xyz.outputs["Z"], output_node.inputs["Z"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def mat_mul_vector_instance_xyz_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    input_xyz = nodes.new("ShaderNodeCombineXYZ")
+    links.new(input_node.outputs["X"], input_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], input_xyz.inputs["Y"])
+    links.new(input_node.outputs["Z"], input_xyz.inputs["Z"])
+
+    # TODO: transform by instance matrix but ignore w
+
+    output_xyz = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(input_xyz.outputs["Vector"], output_xyz.inputs["Vector"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(output_xyz.outputs["X"], output_node.inputs["X"])
+    links.new(output_xyz.outputs["Y"], output_node.inputs["Y"])
+    links.new(output_xyz.outputs["Z"], output_node.inputs["Z"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def skin_vector_xyz_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    input_xyz = nodes.new("ShaderNodeCombineXYZ")
+    links.new(input_node.outputs["X"], input_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], input_xyz.inputs["Y"])
+    links.new(input_node.outputs["Z"], input_xyz.inputs["Z"])
+
+    # TODO: skinning transform is already applied?
+
+    output_xyz = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(input_xyz.outputs["Vector"], output_xyz.inputs["Vector"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(output_xyz.outputs["X"], output_node.inputs["X"])
+    links.new(output_xyz.outputs["Y"], output_node.inputs["Y"])
+    links.new(output_xyz.outputs["Z"], output_node.inputs["Z"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def skin_point_xyz_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Z"
+    )
+
+    input_xyz = nodes.new("ShaderNodeCombineXYZ")
+    links.new(input_node.outputs["X"], input_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], input_xyz.inputs["Y"])
+    links.new(input_node.outputs["Z"], input_xyz.inputs["Z"])
+
+    # TODO: skinning transform is already applied?
+
+    output_xyz = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(input_xyz.outputs["Vector"], output_xyz.inputs["Vector"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(output_xyz.outputs["X"], output_node.inputs["X"])
+    links.new(output_xyz.outputs["Y"], output_node.inputs["Y"])
+    links.new(output_xyz.outputs["Z"], output_node.inputs["Z"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def select_xyz_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketVector", name="Vector"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketVector", name="A"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketVector", name="B"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketVector", name="Factor"
+    )
+
+    # Mix channels individually.
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "VECTOR"
+    mix.factor_mode = "NON_UNIFORM"
+    mix.clamp_factor = True
+    links.new(input_node.outputs["A"], mix.inputs["A"])
+    links.new(input_node.outputs["B"], mix.inputs["B"])
+    links.new(input_node.outputs["Factor"], mix.inputs["Factor"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(mix.outputs["Result"], output_node.inputs["Vector"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def select_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Value"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="A"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="B"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="Factor"
+    )
+
+    # Mix channels individually.
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "FLOAT"
+    mix.clamp_factor = True
+    links.new(input_node.outputs["A"], mix.inputs["A"])
+    links.new(input_node.outputs["B"], mix.inputs["B"])
+    links.new(input_node.outputs["Factor"], mix.inputs["Factor"])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(mix.outputs["Result"], output_node.inputs["Value"])
 
     layout_nodes(output_node, links)
 
