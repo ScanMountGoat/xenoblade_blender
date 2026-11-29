@@ -2,7 +2,6 @@ import os
 import time
 import typing
 from pathlib import Path
-from typing import Dict
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, StringProperty
@@ -114,7 +113,7 @@ class ImportWimdo(bpy.types.Operator, ImportHelper):
         context: bpy.types.Context,
         path: str,
         database: xc3_model_py.shader_database.ShaderDatabase,
-        shader_images: Dict[str, bpy.types.Image],
+        shader_images: dict[str, bpy.types.Image],
         pack_images: bool,
         image_folder: str,
         import_all_meshes: bool,
