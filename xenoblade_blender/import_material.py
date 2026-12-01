@@ -854,6 +854,7 @@ def assign_value(
 def parameter_label(p: xc3_model_py.shader_database.Parameter) -> str:
     name = f"{p.name}.{p.field}"
 
+    # TODO: use the label for the expr node and not the expr index
     if p.index is not None:
         name += f"[{p.index}]"
 
@@ -1472,6 +1473,7 @@ def assign_parameter_xyz(
 def parameter_label_xyz(p: xc3_model_py.shader_database.ParameterXyz) -> str:
     name = f"{p.name}.{p.field}"
 
+    # TODO: use the label for the expr node and not the expr index
     if p.index is not None:
         name += f"[{p.index}]"
 
@@ -1529,13 +1531,13 @@ def assign_channel_xyz(
         case xc3_model_py.shader_database.ChannelXyz.Xyz:
             return node, "Color"
         case xc3_model_py.shader_database.ChannelXyz.X:
-            return assign_channel(name, "Red", node, nodes, links)
+            return assign_channel(name, "x", node, nodes, links)
         case xc3_model_py.shader_database.ChannelXyz.Y:
-            return assign_channel(name, "Green", node, nodes, links)
+            return assign_channel(name, "y", node, nodes, links)
         case xc3_model_py.shader_database.ChannelXyz.Z:
-            return assign_channel(name, "Blue", node, nodes, links)
+            return assign_channel(name, "z", node, nodes, links)
         case xc3_model_py.shader_database.ChannelXyz.W:
-            return assign_channel(name, "Alpha", node, nodes, links)
+            return assign_channel(name, "w", node, nodes, links)
         case _:
             return node, "Color"
 
