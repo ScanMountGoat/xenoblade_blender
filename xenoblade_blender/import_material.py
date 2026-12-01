@@ -6,6 +6,7 @@ from xenoblade_blender.node_group import (
     add_normals_node_group,
     clamp_xyz_node_group,
     create_node_group,
+    equal_node_group,
     fresnel_blend_node_group,
     gbuffer_node_group,
     greater_xyz_node_group,
@@ -16,9 +17,10 @@ from xenoblade_blender.node_group import (
     mat_mul_vector_instance_xyz_node_group,
     monochrome_xyz_node_group,
     monochrome_xyz_vector_node_group,
-    normal_map_xy_final_node_group,
     normal_map_xyz_node_group,
     normalize_xyz_node_group,
+    normals_xy_node_group,
+    not_equal_node_group,
     power_xyz_node_group,
     reflect_xyz_node_group,
     select_node_group,
@@ -195,7 +197,6 @@ def import_material(
         bsdf,
         output_assignments.output_assignments[2].x,
         output_assignments.output_assignments[2].y,
-        assignment_outputs,
         o2_xyz,
     )
 
@@ -382,30 +383,14 @@ def assign_normal_map(
     bsdf,
     x_assignment: int | None,
     y_assignment: int | None,
-    assignment_outputs: list[tuple[bpy.types.Node, str] | None],
     output2_xyz: bpy.types.Node,
 ) -> bpy.types.Node | None:
     if x_assignment is None or y_assignment is None:
         return None
 
-    normals = create_node_group(
-        nodes, "NormalMapXYFinal", normal_map_xy_final_node_group
-    )
-    normals.inputs["X"].default_value = 0.5
-    normals.inputs["Y"].default_value = 0.5
-    normals.inputs["Strength"].default_value = 1.0
-
+    normals = create_node_group(nodes, "NormalsXY", normals_xy_node_group)
     links.new(output2_xyz.outputs["X"], normals.inputs["X"])
     links.new(output2_xyz.outputs["Y"], normals.inputs["Y"])
-
-    # TODO: assign strength from operation args
-    # if intensity_assignment is not None:
-    #     assign_index(
-    #         intensity_assignment,
-    #         assignment_outputs,
-    #         links,
-    #         normals.inputs["Strength"],
-    #     )
 
     links.new(normals.outputs["Normal"], bsdf.inputs["Normal"])
 
@@ -553,10 +538,13 @@ def assign_func(
             assign_args(func, node, ["Factor", "A", "B"])
             return node, "Value"
         case xc3_model_py.shader_database.Operation.Equal:
-            return math_node("COMPARE")
+            node = group_node(func, "Equal", equal_node_group)
+            assign_args(func, node, ["A", "B"])
+            return node, "Value"
         case xc3_model_py.shader_database.Operation.NotEqual:
-            # TODO: Invert compare.
-            return math_node("COMPARE")
+            node = group_node(func, "NotEqual", not_equal_node_group)
+            assign_args(func, node, ["A", "B"])
+            return node, "Value"
         case xc3_model_py.shader_database.Operation.Less:
             return math_node("LESS_THAN")
         case xc3_model_py.shader_database.Operation.Greater:

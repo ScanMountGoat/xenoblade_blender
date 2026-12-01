@@ -32,21 +32,10 @@ def normals_xy_node_group(name: str):
         in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
     )
 
-    remap_x = nodes.new("ShaderNodeMath")
-    remap_x.operation = "MULTIPLY_ADD"
-    links.new(input_node.outputs["X"], remap_x.inputs[0])
-    remap_x.inputs[1].default_value = 2.0
-    remap_x.inputs[2].default_value = -1.0
-
-    remap_y = nodes.new("ShaderNodeMath")
-    remap_y.operation = "MULTIPLY_ADD"
-    links.new(input_node.outputs["Y"], remap_y.inputs[0])
-    remap_y.inputs[1].default_value = 2.0
-    remap_y.inputs[2].default_value = -1.0
-
+    # Assume XY are in the -1 to 1 range.
     normal_xy = nodes.new("ShaderNodeCombineXYZ")
-    links.new(remap_x.outputs["Value"], normal_xy.inputs["X"])
-    links.new(remap_y.outputs["Value"], normal_xy.inputs["Y"])
+    links.new(input_node.outputs["X"], normal_xy.inputs["X"])
+    links.new(input_node.outputs["Y"], normal_xy.inputs["Y"])
     normal_xy.inputs["Z"].default_value = 0.0
 
     length2 = nodes.new("ShaderNodeVectorMath")
@@ -54,6 +43,7 @@ def normals_xy_node_group(name: str):
     links.new(normal_xy.outputs["Vector"], length2.inputs[0])
     links.new(normal_xy.outputs["Vector"], length2.inputs[1])
 
+    # x^2 + y^2 + z^2 = 1
     one_minus_length = nodes.new("ShaderNodeMath")
     one_minus_length.operation = "SUBTRACT"
     one_minus_length.inputs[0].default_value = 1.0
@@ -64,8 +54,8 @@ def normals_xy_node_group(name: str):
     links.new(one_minus_length.outputs["Value"], length.inputs[0])
 
     normal_xyz = nodes.new("ShaderNodeCombineXYZ")
-    links.new(remap_x.outputs["Value"], normal_xyz.inputs["X"])
-    links.new(remap_y.outputs["Value"], normal_xyz.inputs["Y"])
+    links.new(input_node.outputs["X"], normal_xyz.inputs["X"])
+    links.new(input_node.outputs["Y"], normal_xyz.inputs["Y"])
     links.new(length.outputs["Value"], normal_xyz.inputs["Z"])
 
     output_node = nodes.new("NodeGroupOutput")
@@ -329,9 +319,22 @@ def normal_map_xyz_node_group(name: str):
     )
     strength.default_value = 1.0
 
+    # Remap to the -1 to 1 range before calculating z.
+    remap_x = nodes.new("ShaderNodeMath")
+    remap_x.operation = "MULTIPLY_ADD"
+    links.new(input_node.outputs["X"], remap_x.inputs[0])
+    remap_x.inputs[1].default_value = 2.0
+    remap_x.inputs[2].default_value = -1.0
+
+    remap_y = nodes.new("ShaderNodeMath")
+    remap_y.operation = "MULTIPLY_ADD"
+    links.new(input_node.outputs["Y"], remap_y.inputs[0])
+    remap_y.inputs[1].default_value = 2.0
+    remap_y.inputs[2].default_value = -1.0
+
     normals = create_node_group(nodes, "NormalsXY", normals_xy_node_group)
-    links.new(input_node.outputs["X"], normals.inputs["X"])
-    links.new(input_node.outputs["Y"], normals.inputs["Y"])
+    links.new(remap_x.outputs["Value"], normals.inputs["X"])
+    links.new(remap_y.outputs["Value"], normals.inputs["Y"])
 
     remap_normals = nodes.new("ShaderNodeVectorMath")
     remap_normals.operation = "MULTIPLY_ADD"
@@ -350,49 +353,6 @@ def normal_map_xyz_node_group(name: str):
     links.new(xyz.outputs["X"], output_node.inputs["X"])
     links.new(xyz.outputs["Y"], output_node.inputs["Y"])
     links.new(xyz.outputs["Z"], output_node.inputs["Z"])
-
-    layout_nodes(output_node, links)
-
-    return node_tree
-
-
-def normal_map_xy_final_node_group(name: str):
-    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
-
-    node_tree.interface.new_socket(
-        in_out="OUTPUT", socket_type="NodeSocketVector", name="Normal"
-    )
-
-    nodes = node_tree.nodes
-    links = node_tree.links
-
-    input_node = nodes.new("NodeGroupInput")
-    node_tree.interface.new_socket(
-        in_out="INPUT", socket_type="NodeSocketFloat", name="X"
-    )
-    node_tree.interface.new_socket(
-        in_out="INPUT", socket_type="NodeSocketFloat", name="Y"
-    )
-    node_tree.interface.new_socket(
-        in_out="INPUT", socket_type="NodeSocketFloat", name="Strength"
-    )
-
-    normals = create_node_group(nodes, "NormalsXY", normals_xy_node_group)
-    links.new(input_node.outputs["X"], normals.inputs["X"])
-    links.new(input_node.outputs["Y"], normals.inputs["Y"])
-
-    remap_normals = nodes.new("ShaderNodeVectorMath")
-    remap_normals.operation = "MULTIPLY_ADD"
-    links.new(normals.outputs["Normal"], remap_normals.inputs[0])
-    remap_normals.inputs[1].default_value = (0.5, 0.5, 0.5)
-    remap_normals.inputs[2].default_value = (0.5, 0.5, 0.5)
-
-    normal_map = nodes.new("ShaderNodeNormalMap")
-    links.new(remap_normals.outputs["Vector"], normal_map.inputs["Color"])
-    links.new(input_node.outputs["Strength"], normal_map.inputs["Strength"])
-
-    output_node = nodes.new("NodeGroupOutput")
-    links.new(normal_map.outputs["Normal"], output_node.inputs["Normal"])
 
     layout_nodes(output_node, links)
 
@@ -1149,6 +1109,75 @@ def select_node_group(name: str):
 
     output_node = nodes.new("NodeGroupOutput")
     links.new(mix.outputs["Result"], output_node.inputs["Value"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def equal_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Value"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="A"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="B"
+    )
+
+    compare = nodes.new("ShaderNodeMath")
+    compare.operation = "COMPARE"
+    links.new(input_node.outputs["A"], compare.inputs[0])
+    links.new(input_node.outputs["B"], compare.inputs[1])
+    compare.inputs[2].default_value = 0.0  # no epsilon
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(compare.outputs["Value"], output_node.inputs["Value"])
+
+    layout_nodes(output_node, links)
+
+    return node_tree
+
+
+def not_equal_node_group(name: str):
+    node_tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+
+    node_tree.interface.new_socket(
+        in_out="OUTPUT", socket_type="NodeSocketFloat", name="Value"
+    )
+
+    nodes = node_tree.nodes
+    links = node_tree.links
+
+    input_node = nodes.new("NodeGroupInput")
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="A"
+    )
+    node_tree.interface.new_socket(
+        in_out="INPUT", socket_type="NodeSocketFloat", name="B"
+    )
+
+    compare = nodes.new("ShaderNodeMath")
+    compare.operation = "COMPARE"
+    links.new(input_node.outputs["A"], compare.inputs[0])
+    links.new(input_node.outputs["B"], compare.inputs[1])
+    compare.inputs[2].default_value = 0.0  # no epsilon
+
+    invert = nodes.new("ShaderNodeMath")
+    invert.operation = "SUBTRACT"
+    invert.inputs[0].default_value = 1.0
+    links.new(compare.outputs["Value"], invert.inputs[1])
+
+    output_node = nodes.new("NodeGroupOutput")
+    links.new(invert.outputs["Value"], output_node.inputs["Value"])
 
     layout_nodes(output_node, links)
 
