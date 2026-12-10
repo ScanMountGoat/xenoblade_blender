@@ -271,12 +271,14 @@ def import_map_root(
 
                     # Many materials are for meshes that won't be loaded.
                     # Lazy load materials to improve import times.
+                    # TODO: use the map name?
                     material_name = f"{mesh.material_index}.{material.name}"
                     blender_material = bpy.data.materials.get(material_name)
                     if blender_material is None:
                         blender_material = import_material(
                             material_name,
                             material,
+                            models,
                             blender_images,
                             shader_images,
                             root.image_textures,
@@ -349,6 +351,7 @@ def import_model_root(
                 blender_material = import_material(
                     material_name,
                     material,
+                    root.models,
                     blender_images,
                     shader_images,
                     root.image_textures,
@@ -469,6 +472,9 @@ def import_mesh(
                 import_colors(blender_mesh, data, "OutlineVertexColor")
                 outline_vertex_colors = data
 
+    # mesh.transform doesn't affect colors, so transform them manually.
+    y_up_to_z_up = Matrix.Rotation(math.radians(90), 3, "X").transposed()
+
     # The validate call may modify and reindex geometry.
     # Assign normals to an attribute to use later.
     for attribute in vertex_buffer.attributes:
@@ -478,25 +484,18 @@ def import_mesh(
         ]:
             # Store the data to use with shader nodes.
             data = attribute.data[min_index : max_index + 1]
+            data[:, :3] = data[:, :3] @ y_up_to_z_up
             import_colors(blender_mesh, data, "VertexNormal")
 
     for attribute in vertex_buffer.morph_blend_target:
         if attribute.attribute_type == xc3_model_py.vertex.AttributeType.Normal4:
             # Store the data to use with shader nodes.
             data = attribute.data[min_index : max_index + 1]
+            data[:, :3] = data[:, :3] @ y_up_to_z_up
             import_colors(blender_mesh, data, "VertexNormal")
 
     blender_mesh.update()
     blender_mesh.validate()
-
-    # Assigning custom normals can cause crashes if the topology changes.
-    # Setting normals after updating and validating is more reliable.
-    if attribute := blender_mesh.color_attributes.get("VertexNormal"):
-        normals = np.zeros(len(blender_mesh.vertices) * 4)
-        attribute.data.foreach_get("color", normals)
-        # We can't assume that the attribute data is normalized.
-        normals = normalize(normals.reshape((-1, 4))[:, :3])
-        blender_mesh.normals_split_custom_set_from_vertices(normals)
 
     # Assign materials from the current group.
     blender_mesh.materials.append(blender_material)
@@ -504,6 +503,16 @@ def import_mesh(
     # Convert from Y up to Z up.
     y_up_to_z_up = Matrix.Rotation(math.radians(90), 4, "X")
     blender_mesh.transform(y_up_to_z_up)
+
+    # Assigning custom normals can cause crashes if the topology changes.
+    # Setting normals after updating and validating is more reliable.
+    # These colors are transformed, so do this after mesh.transform.
+    if attribute := blender_mesh.color_attributes.get("VertexNormal"):
+        normals = np.zeros(len(blender_mesh.vertices) * 4)
+        attribute.data.foreach_get("color", normals)
+        # We can't assume that the attribute data is normalized.
+        normals = normalize(normals.reshape((-1, 4))[:, :3])
+        blender_mesh.normals_split_custom_set_from_vertices(normals)
 
     obj = bpy.data.objects.new(blender_mesh.name, blender_mesh)
 

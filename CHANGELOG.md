@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 * Optimized import times for importing models and maps.
 * Improved the accuracy of vertex splitting for wimdo model export.
 
+### Fixed
+* Fixed an issue where material nodes would use the wrong texture channels in some cases.
+
 ## 0.23.7 - 2026-10-05
 ### Added
 * Added support for additive blending to generated materials.

@@ -84,5 +84,6 @@ def node_dimensions(node: bpy.types.Node) -> tuple[float, float]:
         "ShaderNodeAttribute": (140.0, 170.0),
         "ShaderNodeRGB": (140.0, 180.0),
     }
+    # TODO: Set dimensions for node groups based on name?
 
     return default_dimensions.get(node.bl_idname, (140.0, 100.0))

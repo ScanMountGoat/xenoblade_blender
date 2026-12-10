@@ -81,7 +81,7 @@ class ImportWismhd(bpy.types.Operator, ImportHelper):
         start = time.time()
 
         database = xc3_model_py.shader_database.ShaderDatabase.from_file(database_path)
-        roots = xc3_model_py.load_map(path, database)
+        roots = xc3_model_py.load_map(path, database, None)
 
         shader_images = import_monolib_shader_images(path, flip=True)
 
