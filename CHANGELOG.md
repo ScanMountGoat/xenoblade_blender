@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## unreleased
 ### Changed
-* Optimized import times for importing models and maps.
+* Reworked material nodes to more accurately match in game shaders.
 * Improved the accuracy of vertex splitting for wimdo model export.
 
 ### Fixed
