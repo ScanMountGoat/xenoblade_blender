@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 * Fixed an issue where material nodes would use the wrong texture channels in some cases.
+* Fixed an issue where Blender would crash when importing models with complex shaders.
 
 ## 0.23.7 - 2026-10-05
 ### Added
